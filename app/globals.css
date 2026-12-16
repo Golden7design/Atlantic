@@ -59,7 +59,8 @@ a { color: inherit; text-decoration: none; }
 .hero { touch-action: pan-y; }
 .show { position: absolute; inset: 0; }
 .slide { position: absolute; inset: 0; overflow: hidden; visibility: hidden; }
-.slide:first-child { visibility: visible; }
+/* "inherit" et non "visible" : sinon l'image 1 traverse le hero encore caché */
+.slide:first-child { visibility: inherit; }
 .slide-zoom { width: 100%; height: 100%; }
 /* voile léger : lisibilité du texte sans éteindre les photos */
 .shade {
