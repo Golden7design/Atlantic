@@ -1,18 +1,19 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { SplitText } from "gsap/SplitText";
-import { heroImage, heroVideo } from "@/lib/media";
+import { CustomEase } from "gsap/CustomEase";
+import Slideshow from "./Slideshow";
+import { slides } from "@/lib/media";
 
-gsap.registerPlugin(SplitText);
+gsap.registerPlugin(SplitText, CustomEase);
+CustomEase.create("reveal", "0.85,0,0.12,1");
 
 const WORD_1 = "ATLANTIC";
 const WORD_2 = "PALACE";
 const MOBILE_MAX = 720;
 const MOBILE_TILT = false; // Désactive l'inclinaison des mots sur mobile
-const SHAPE_DELAY_MOBILE = 0.5; // s — délai avant l'ouverture de la capsule sur mobile
 
 // CSS complémentaire (mobile + libellés) — gardé ici pour que ce fichier soit autonome
 const EXTRA_CSS = `
@@ -56,12 +57,14 @@ function fitWords(el: HTMLElement, w1: HTMLElement, w2: HTMLElement) {
 export default function Hero() {
   const root = useRef<HTMLElement>(null);
   const [run, setRun] = useState(0);
+  const [play, setPlay] = useState(false); // diaporama : démarre après l'intro
 
   // Touche "R" : rejouer l'intro
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === "r" && !e.metaKey && !e.ctrlKey) {
         window.scrollTo(0, 0);
+        setPlay(false);
         setRun((n) => n + 1);
       }
     };
@@ -92,6 +95,7 @@ export default function Hero() {
       if (reduce) {
         media.style.clipPath = "none";
         el.dataset.ready = "1";
+        setPlay(true);
         return;
       }
 
@@ -147,49 +151,40 @@ export default function Hero() {
           opacity: 0,
         });
 
-        gsap.set(mediaEl, { scale: 1.5 });
         gsap.set(q(".nav-item"), { opacity: 0, y: -14 });
         gsap.set(splitTag.lines, { yPercent: 115 });
         gsap.set(q(".cta"), { opacity: 0, y: 10 });
+        gsap.set(q(".controls"), { autoAlpha: 0 });
 
-        // Masque de l'image : desktop = pilule horizontale, mobile = capsule verticale
-        const p = m
-          ? { w: 7, h: 5, r: 90 }
-          : { w: 9, h: 7, r: 70 };
+        // Masque de l'image : une seule progression (0 → 1), aucune étape.
+        // La forme part d'une taille nulle : rien n'est visible avant l'écart des mots.
+        const shape = { t: 0 };
 
         const draw = () => {
-          const ix = (100 - p.w) / 2;
-          const iy = (100 - p.h) / 2;
+          const lead = shape.t * 100;
+          const trail = Math.pow(shape.t, 1.25) * 100;
+          // desktop : pilule horizontale, mobile : capsule verticale
+          const w = m ? trail : lead;
+          const h = m ? lead : trail;
+          const ix = (100 - w) / 2;
+          const iy = (100 - h) / 2;
+          const radius = (1 - shape.t) * (m ? 160 : 240);
 
-          media.style.clipPath = `inset(${iy}% ${ix}% ${iy}% ${ix}% round ${p.r}px)`;
+          media.style.clipPath = `inset(${iy}% ${ix}% ${iy}% ${ix}% round ${radius}px)`;
         };
 
         draw();
-        media.style.visibility = "hidden";
 
         html.style.overflow = "hidden";
         el.dataset.ready = "1";
 
         // 3. Timeline
         const T = m
-          ? {
-              letters: 0.1,
-              dur: 0.8,
-              stag: 0.04,
-              spread: 1.7,
-              spreadD: 0.7,
-              R: 2.7,
-              revD: 1.2,
-            }
-          : {
-              letters: 0.25,
-              dur: 0.95,
-              stag: 0.055,
-              spread: 1.6,
-              spreadD: 0.95,
-              R: 3.15,
-              revD: 1.45,
-            };
+          ? { letters: 0.1, dur: 0.8, stag: 0.04, split: 1.3, splitD: 1.1, open: 2.2 }
+          : { letters: 0.2, dur: 0.95, stag: 0.055, split: 1.45, splitD: 1.35, open: 2.5 };
+
+        const S = T.split; // les mots s'écartent, la forme naît
+        const R = S + 0.75; // les mots partent vers les coins, sans s'arrêter
 
         const tl = gsap.timeline({
           defaults: { ease: "power3.out" },
@@ -197,6 +192,7 @@ export default function Hero() {
           onComplete: () => {
             html.style.overflow = "";
             media.style.clipPath = "none";
+            setPlay(true);
 
             // On rend le DOM propre (texte re-fluide au resize)
             splitTag.revert();
@@ -205,139 +201,36 @@ export default function Hero() {
           },
         });
 
-        // a. Les lettres montent simplement, décalées
+        // a. Les lettres montent, décalées
         tl.to(
           chars,
-          {
-            yPercent: 0,
-            opacity: 1,
-            duration: T.dur,
-            stagger: T.stag,
-          },
+          { yPercent: 0, opacity: 1, duration: T.dur, stagger: T.stag },
           T.letters
         );
 
-        // b. Les mots s'écartent vers les bords
+        // b. Écart horizontal puis montée / descente : les deux se chevauchent
+        tl.to([w1, w2], { x: 0, duration: T.splitD, ease: "power3.inOut" }, S);
+        tl.to([w1, w2], { y: 0, duration: T.open - 0.6, ease: "power3.inOut" }, R);
+
+        // c. Reveal : la forme s'ouvre entre les mots jusqu'au plein écran
         tl.to(
-          w1,
-          {
-            x: 0,
-            duration: T.spreadD,
-            ease: "power3.inOut",
-          },
-          T.spread
+          shape,
+          { t: 1, duration: T.open, ease: "reveal", onUpdate: draw },
+          S + 0.1
         );
 
-        tl.to(
-          w2,
-          {
-            x: 0,
-            duration: T.spreadD,
-            ease: "power3.inOut",
-          },
-          T.spread
-        );
-
-        // c. Reveal : la forme s'ouvre au centre, les mots filent vers les coins
-        const R = T.R;
-
-        if (!m) {
-          tl.set(media, { visibility: "visible" }, R);
-        }
-
-        const wordEase = m ? "power3.inOut" : "power4.inOut";
-
-        tl.to(
-          w1,
-          {
-            y: 0,
-            duration: m ? 1.05 : T.revD,
-            ease: wordEase,
-          },
-          R
-        );
-
-        tl.to(
-          w2,
-          {
-            y: 0,
-            duration: m ? 1.05 : T.revD,
-            ease: wordEase,
-          },
-          R
-        );
-
-        if (m) {
-          // La capsule ne démarre qu'une fois les titres sortis du centre
-          const S = R + SHAPE_DELAY_MOBILE;
-
-          tl.set(media, { visibility: "visible" }, S);
-
-          tl.to(
-            p,
-            {
-              w: 100,
-              h: 100,
-              duration: T.revD,
-              ease: "power3.inOut",
-              onUpdate: draw,
-            },
-            S
-          );
-
-          tl.to(
-            p,
-            {
-              r: 0,
-              duration: T.revD + 0.1,
-              ease: "power2.inOut",
-              onUpdate: draw,
-            },
-            S
-          );
-        } else {
-          tl.to(
-            p,
-            {
-              w: 100,
-              duration: 1.3,
-              ease: "power3.inOut",
-              onUpdate: draw,
-            },
-            R
-          );
-
-          tl.to(
-            p,
-            {
-              h: 100,
-              duration: 1.4,
-              ease: "power3.inOut",
-              onUpdate: draw,
-            },
-            R + 0.1
-          );
-
-          tl.to(
-            p,
-            {
-              r: 0,
-              duration: 1.5,
-              ease: "power2.inOut",
-              onUpdate: draw,
-            },
-            R + 0.1
-          );
-        }
-
-        tl.to(
+        // l'image se pose lentement et s'éclaire à l'intérieur de la forme
+        tl.fromTo(
           mediaEl,
+          { scale: 1.6, filter: "brightness(1.35)" },
           {
             scale: 1,
-            duration: T.revD + 0.45,
-            ease: "power3.out",
+            filter: "brightness(1)",
+            duration: T.open + 0.5,
+            ease: "power3.inOut",
+            clearProps: "filter",
           },
-          m ? R + SHAPE_DELAY_MOBILE : R
+          S + 0.1
         );
 
         // d. UI : navigation, accroche et bouton
@@ -361,6 +254,8 @@ export default function Hero() {
           },
           R + (m ? 1.6 : 1.45)
         );
+
+        tl.to(q(".controls"), { autoAlpha: 1, duration: 0.8 }, R + 1.6);
 
         tl.to(
           q(".cta"),
@@ -405,20 +300,10 @@ export default function Hero() {
       <style>{EXTRA_CSS}</style>
 
       <div className="media">
-        {heroVideo ? (
-          <video
-            className="media-el"
-            src={heroVideo}
-            poster={heroImage}
-            autoPlay
-            muted
-            loop
-            playsInline
-          />
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="media-el" src={heroImage} alt="" />
-        )}
+        <div className="media-el show-wrap" style={{ width: "100%", height: "100%" }}>
+          <Slideshow key={run} play={play} />
+        </div>
+        <div className="shade" />
       </div>
 
       <h1 style={{ position: "absolute", left: -9999 }}>
@@ -453,9 +338,16 @@ export default function Hero() {
         </button>
       </nav>
 
+      <div className="controls">
+        <span><span className="count">01</span> / {String(slides.length).padStart(2, "0")}</span>
+        <span className="progress" aria-hidden><i /></span>
+        <button type="button" data-dir="-1" aria-label="Image précédente">←</button>
+        <button type="button" data-dir="1" aria-label="Image suivante">→</button>
+      </div>
+
       <div className="intro">
         <p className="tagline">
-          Boutique Apartments in the Historic Center of Graz
+          Beyond the ordinary. A refined escape where every detail is designed around you.
         </p>
 
         <a href="#" className="btn btn-sm cta">

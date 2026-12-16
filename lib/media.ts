@@ -1,4 +1,8 @@
-// Remplace ces deux valeurs par tes propres médias (dans /public).
-// Si heroVideo est défini, la vidéo remplace l'image.
-export const heroImage = "/hero.jpg";
-export const heroVideo: string | null = null; // ex: "/hero.mp4"
+// Images du diaporama (dans /public/diapo), dans l'ordre d'affichage.
+export const slides = [
+  "/diapo/atlantic.jpg",
+  "/diapo/50282522.jpg",
+  "/diapo/861554357.jpg",
+  "/diapo/50282631.jpg",
+  "/diapo/50282645.jpg",
+];
